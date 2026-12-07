@@ -1,0 +1,2443 @@
+<!DOCTYPE html>
+<html lang="en"><head><script>(function(){
+function slug(s){
+  try{return s.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu,'').replace(/\s+/g,'-');}
+  catch(e){return s.trim().toLowerCase().replace(/[^a-z0-9\s_-]/g,'').replace(/\s+/g,'-');}
+}
+function findHashTarget(hash){
+  if(!hash||hash==='#')return null;
+  var raw=hash.charAt(0)==='#'?hash.slice(1):hash;
+  var dec=raw;
+  try{dec=decodeURIComponent(raw);}catch(e){}
+  var el=document.getElementById(raw)||document.getElementById(dec);
+  if(el)return el;
+  try{
+    if(typeof CSS!=='undefined'&&CSS.escape){
+      el=document.querySelector('[name="'+CSS.escape(raw)+'"]')||
+         document.querySelector('[name="'+CSS.escape(dec)+'"]');
+    }else{
+      var named=document.getElementsByName(raw);
+      if(named&&named.length>0)return named[0];
+    }
+  }catch(e){}
+  if(el)return el;
+  var targetSlug=slug(dec);
+  if(targetSlug){
+    var headings=document.querySelectorAll('h1,h2,h3,h4,h5,h6');
+    for(var i=0;i<headings.length;i++){
+      if(slug(headings[i].textContent||'')===targetSlug)return headings[i];
+    }
+  }
+  return null;
+}
+function getInPageHash(a,href){
+  if(href.charAt(0)==='#')return href;
+  try{
+    var u=new URL(href,window.location.href);
+    if(u.hash&&u.origin===window.location.origin&&u.pathname===window.location.pathname){
+      return u.hash;
+    }
+  }catch(e){}
+  return null;
+}
+function findAnchor(target){
+  var el=target instanceof Element?target:(target&&target.parentElement?target.parentElement:null);
+  return el&&typeof el.closest==='function'?el.closest('a'):null;
+}
+function configureAnchor(a){
+  var href=a.getAttribute('href');
+  if(!href||href.trim().toLowerCase().indexOf('javascript:')===0||a.hasAttribute('download'))return;
+  if(getInPageHash(a,href)!==null)return;
+  var t=a.getAttribute('target');
+  if(!t||t.toLowerCase()!=='_blank'){a.setAttribute('target','_blank');}
+  if(!a.getAttribute('rel')){a.setAttribute('rel','noopener noreferrer');}
+}
+function configureAllAnchors(){
+  var anchors=document.querySelectorAll('a[href]');
+  for(var i=0;i<anchors.length;i++){configureAnchor(anchors[i]);}
+}
+if(document.readyState==='loading'){
+  document.addEventListener('DOMContentLoaded',configureAllAnchors,{once:true});
+}else{
+  configureAllAnchors();
+}
+document.addEventListener('click',function(event){
+  var a=findAnchor(event.target);
+  if(a)configureAnchor(a);
+},{capture:true});
+document.addEventListener('click',function(event){
+  if(event.defaultPrevented)return;
+  var a=findAnchor(event.target);
+  if(!a)return;
+  var href=a.getAttribute('href');
+  if(!href||href.trim().toLowerCase().indexOf('javascript:')===0||a.hasAttribute('download'))return;
+  var hash=getInPageHash(a,href);
+  if(hash===null)return;
+  event.preventDefault();
+  if(hash==='#'){window.scrollTo({top:0,behavior:'smooth'});return;}
+  var targetEl=findHashTarget(hash);
+  if(targetEl){targetEl.scrollIntoView({behavior:'smooth',block:'start'});}
+});
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>RSD Yes/No Flow — Decision Tree Builder &amp; Runner</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & BASE STYLES (Zero external dependencies)
+       ========================================================================== */
+    :root {
+      --bg-page: #f6f7f5;
+      --bg-card: #ffffff;
+      --bg-subtle: #eff2ef;
+      --bg-input: #f9faf9;
+
+      --text-main: #1f2924;
+      --text-muted: #5b6861;
+      --text-light: #85928b;
+
+      --sage-primary: #3f6b58;
+      --sage-hover: #325747;
+      --sage-soft: #e6efe9;
+      --sage-border: #c5d8cd;
+
+      --terracotta: #b86246;
+      --terracotta-hover: #9e5138;
+      --terracotta-soft: #faece7;
+      --terracotta-border: #ecc8bc;
+
+      --amber-soft: #fef6e7;
+      --amber-text: #8c5a12;
+      --amber-border: #f2dcb3;
+
+      --border-color: #dde3df;
+      --shadow-sm: 0 2px 8px rgba(24, 36, 30, 0.05);
+      --shadow-md: 0 8px 24px rgba(24, 36, 30, 0.08);
+
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --radius-pill: 999px;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.985);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* ==========================================================================
+       2. HEADER & MODE SWITCHER
+       ========================================================================== */
+    .app-header {
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border-color);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .header-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--sage-primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: 0.03em;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1.2;
+    }
+
+    .brand-subtitle {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .mode-switcher {
+      display: inline-flex;
+      background: var(--bg-subtle);
+      padding: 4px;
+      border-radius: 14px;
+      border: 1px solid var(--border-color);
+    }
+
+    .mode-btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mode-btn.active {
+      background: var(--bg-card);
+      color: var(--text-main);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    /* ==========================================================================
+       3. MAIN LAYOUT & CARDS
+       ========================================================================== */
+    .main-container {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+      flex: 1;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    @media (min-width: 600px) {
+      .card {
+        padding: 32px;
+      }
+    }
+
+    /* ==========================================================================
+       4. RUN FLOW MODE STYLES
+       ========================================================================== */
+    .runner-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 8px;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--sage-primary);
+      background: var(--sage-soft);
+      border: 1px solid var(--sage-border);
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-ghost {
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+    }
+
+    .question-heading {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--text-main);
+      margin: 12px 0;
+    }
+
+    @media (min-width: 600px) {
+      .question-heading {
+        font-size: 26px;
+      }
+    }
+
+    .question-helper {
+      font-size: 15px;
+      color: var(--text-muted);
+      margin-bottom: 28px;
+      line-height: 1.55;
+    }
+
+    .yes-no-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    @media (min-width: 540px) {
+      .yes-no-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+    }
+
+    .choice-btn {
+      width: 100%;
+      min-height: 64px;
+      padding: 16px 20px;
+      border-radius: var(--radius-md);
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      gap: 12px;
+    }
+
+    .choice-yes {
+      background: var(--sage-primary);
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(63, 107, 88, 0.2);
+    }
+
+    .choice-yes:hover {
+      background: var(--sage-hover);
+    }
+
+    .choice-no {
+      background: var(--terracotta-soft);
+      color: var(--terracotta);
+      border: 1.5px solid var(--terracotta-border);
+    }
+
+    .choice-no:hover {
+      background: #f5dfd7;
+    }
+
+    .choice-tag {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      opacity: 0.85;
+      display: block;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    /* Outcome Card in Runner */
+    .outcome-badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--amber-soft);
+      color: var(--amber-text);
+      border: 1px solid var(--amber-border);
+      margin-bottom: 10px;
+    }
+
+    .outcome-badge.outcome-yes {
+      background: var(--sage-soft);
+      color: var(--sage-primary);
+      border-color: var(--sage-border);
+    }
+
+    .outcome-advice-box {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      font-size: 15px;
+      color: var(--text-main);
+      margin: 16px 0;
+      white-space: pre-line;
+    }
+
+    .script-box {
+      background: var(--sage-soft);
+      border: 1px solid var(--sage-border);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      margin-top: 16px;
+    }
+
+    .script-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+    .script-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sage-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .btn-copy {
+      background: #ffffff;
+      color: var(--sage-primary);
+      border: 1px solid var(--sage-border);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .btn-copy:hover {
+      background: #f2f7f4;
+    }
+
+    .script-quote {
+      background: #ffffff;
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 14px;
+      font-style: italic;
+      color: var(--text-main);
+      border: 1px solid var(--sage-border);
+    }
+
+    /* Grounding Drawer / Strip below Runner */
+    .grounding-bar {
+      margin-top: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .grounding-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .timer-badge {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+    }
+
+    .btn-teal {
+      background: var(--sage-primary);
+      color: #fff;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .btn-teal:hover {
+      background: var(--sage-hover);
+    }
+
+    /* Breathing Modal / Drawer */
+    .breath-panel {
+      margin-top: 12px;
+      background: var(--sage-soft);
+      border: 1px solid var(--sage-border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      text-align: center;
+    }
+
+    .breath-circle {
+      width: 84px;
+      height: 84px;
+      margin: 10px auto;
+      border-radius: 50%;
+      background: var(--sage-primary);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      animation: breathePulse 9s ease-in-out infinite;
+    }
+
+    @keyframes breathePulse {
+      0%, 100% { transform: scale(0.85); opacity: 0.85; }
+      35% { transform: scale(1.12); opacity: 1; }
+      45% { transform: scale(1.18); opacity: 1; }
+    }
+
+    /* ==========================================================================
+       5. EDIT / BUILD MODE STYLES
+       ========================================================================== */
+    .builder-header {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .builder-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .builder-actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .btn-primary {
+      background: var(--sage-primary);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-primary:hover {
+      background: var(--sage-hover);
+    }
+
+    .btn-secondary {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      border: 1px solid var(--border-color);
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-secondary:hover {
+      background: #e4e9e5;
+    }
+
+    .btn-danger-ghost {
+      color: var(--terracotta);
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-danger-ghost:hover {
+      background: var(--terracotta-soft);
+    }
+
+    /* Node Editor Card */
+    .node-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .node-card.is-root {
+      border-color: var(--sage-primary);
+    }
+
+    .node-card-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .node-id-badge {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--sage-soft);
+      color: var(--sage-primary);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+    }
+
+    .node-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .field-group {
+      margin-bottom: 14px;
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .text-input, .textarea-input, .select-input {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-size: 14px;
+      color: var(--text-main);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .text-input:focus, .textarea-input:focus, .select-input:focus {
+      outline: none;
+      border-color: var(--sage-primary);
+      background: #ffffff;
+    }
+
+    .textarea-input {
+      min-height: 72px;
+      resize: vertical;
+    }
+
+    /* Branch Split Editor (YES vs NO) */
+    .branches-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    @media (min-width: 660px) {
+      .branches-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .branch-box {
+      border-radius: var(--radius-md);
+      padding: 14px;
+      border: 1.5px solid var(--border-color);
+    }
+
+    .branch-box.branch-yes {
+      background: #f6faf8;
+      border-color: var(--sage-border);
+    }
+
+    .branch-box.branch-no {
+      background: #fdf8f6;
+      border-color: var(--terracotta-border);
+    }
+
+    .branch-header {
+      font-size: 13px;
+      font-weight: 800;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .branch-yes .branch-header {
+      color: var(--sage-primary);
+    }
+
+    .branch-no .branch-header {
+      color: var(--terracotta);
+    }
+
+    .outcome-editor-fields {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-color);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Toast Notification */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #1f2924;
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+<script id="baked-flow-script">window.__BAKED_RSD_FLOW__ = {"title":"RSD Trigger Reset","rootId":"q1","nodes":[{"id":"q1","question":"Does this person have my best interest at heart?","helper":"Think about their overall track record—not how this single moment feels.","yesBranch":{"buttonLabel":"Yes","actionType":"question","targetQuestionId":"q2","outcomeTitle":"","outcomeAdvice":"","outcomeScript":""},"noBranch":{"buttonLabel":"No / Unsure","actionType":"outcome","targetQuestionId":"q3","outcomeTitle":"Consider if it is fair ","outcomeAdvice":"If they don’t have your best interests at heart ignore and REALLY think if they do .","outcomeScript":""}},{"id":"q2","question":"Do I trust their opinion ?","helper":"Edit this question in 'Edit / Build' mode to match your own check-in prompt.","yesBranch":{"buttonLabel":"Yes","actionType":"question","targetQuestionId":"q3","outcomeTitle":"","outcomeAdvice":"","outcomeScript":"I hear what you're saying and want to sort this out together. Give me ten minutes to let my head clear and then let's talk it through."},"noBranch":{"buttonLabel":"No/ I don’t know them enough.","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Then consider if it is fair.","outcomeAdvice":"Is this something that someone who you trusted would also say ","outcomeScript":"<Person I trust> x has said this about me, what do you think ?"}},{"id":"q3","question":"Does the communication fit in with their normal way of communicating ","helper":"With written text this can be worse ","yesBranch":{"buttonLabel":"Yes","actionType":"question","targetQuestionId":"q4","outcomeTitle":"Set a Calm, Brief Boundary","outcomeAdvice":"Keep your reply short, polite, and factual. Wait 15 minutes before hitting send so adrenaline doesn't write the message.","outcomeScript":"Thanks for letting me know. Let me look into this and follow up shortly."},"noBranch":{"buttonLabel":"No","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Consider why.","outcomeAdvice":"Clarify the information needed.\nThink of three mundane reasons why it might be.","outcomeScript":""}},{"id":"q4","question":"Are they highlighting a behaviour or something you have done ?","helper":"Is it something that you have done or an intrinsic part of you ?","yesBranch":{"buttonLabel":"Yes","actionType":"question","targetQuestionId":"q5","outcomeTitle":"","outcomeAdvice":"","outcomeScript":""},"noBranch":{"buttonLabel":"No","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Consider whether they want the best for You ","outcomeAdvice":"Are they looking for something that is their perspective of what is right not the reality ","outcomeScript":""}},{"id":"q5","question":"Is this to help you ?","helper":"Is it for you  ? ","yesBranch":{"buttonLabel":"Yes","actionType":"question","targetQuestionId":"q6","outcomeTitle":"","outcomeAdvice":"","outcomeScript":""},"noBranch":{"buttonLabel":"No","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Then ignore it","outcomeAdvice":"Or ask someone else you trust to give their opinion ","outcomeScript":""}},{"id":"q6","question":"Will your life be better if you do it ? ","helper":"If you follow the suggestion will it help ","yesBranch":{"buttonLabel":"Yes","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Then do it . ","outcomeAdvice":"They have done it from a place of love .\nYou have not been rejected \nConsider how it can be done.","outcomeScript":""},"noBranch":{"buttonLabel":"No","actionType":"outcome","targetQuestionId":"","outcomeTitle":"Then don’t !","outcomeAdvice":"Although it feels like you have been rejected it is not. They want you to change something or do something you cannot ","outcomeScript":""}}]};</script></head>
+<body>
+
+  <!-- Top Header with Mode Switcher -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-badge">RSD</div>
+        <div>
+          <input type="text" id="app-title-input" aria-label="Flow title" value="RSD Trigger Reset" style="font-size:15px; font-weight:700; color:var(--text-main); border:none; background:transparent; padding:0; width:175px;">
+          <div class="brand-subtitle" id="save-status">Saved locally · 21:23</div>
+        </div>
+      </div>
+
+      <div class="mode-switcher" role="tablist" aria-label="Application Mode">
+        <button type="button" id="tab-run" class="mode-btn active" role="tab" aria-selected="false">
+          ▶ Run Flow
+        </button>
+        <button type="button" id="tab-edit" class="mode-btn" role="tab" aria-selected="true">
+          ✎ Edit / Build
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="main-container">
+
+    <!-- ======================================================================
+         VIEW 1: RUN FLOW MODE
+         ====================================================================== -->
+    <section id="view-run" aria-label="Run Decision Flow" class="">
+      <div class="runner-toolbar">
+        <span class="step-pill" id="run-step-indicator">Question 1 · Step 1</span>
+        <div class="toolbar-actions">
+          <button type="button" id="run-back-btn" class="btn-ghost hidden">← Back</button>
+          <button type="button" id="run-restart-btn" class="btn-ghost">↺ Restart</button>
+        </div>
+      </div>
+
+      <div class="card" id="runner-card">
+          <h2 class="question-heading">Does this person have my best interest at heart?</h2>
+          <p class="question-helper">Think about their overall track record—not how this single moment feels.</p>
+          <div class="yes-no-grid">
+            <button type="button" id="runner-yes-btn" class="choice-btn choice-yes">
+              <div>
+                <span class="choice-tag">YES</span>
+                <span>Yes</span>
+              </div>
+              <span aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" id="runner-no-btn" class="choice-btn choice-no">
+              <div>
+                <span class="choice-tag">NO</span>
+                <span>No / Unsure</span>
+              </div>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+
+      <!-- Grounding & 15-Minute Pause Strip -->
+      <div class="grounding-bar">
+        <div class="grounding-info">
+          <span class="timer-badge" id="freeze-timer-display">15:00</span>
+          <div>
+            <div style="font-size:13px; font-weight:700;">15-Min Reply Freeze</div>
+            <div style="font-size:11px; color:var(--text-muted);" id="freeze-timer-hint">Pause before sending texts</div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="toggle-breath-btn" class="btn-ghost">Breathe (30s)</button>
+          <button type="button" id="freeze-toggle-btn" class="btn-teal">Start Pause</button>
+          <button type="button" id="freeze-reset-btn" class="btn-ghost hidden">Reset</button>
+        </div>
+      </div>
+
+      <!-- Collapsible 30s Breathing Pacer -->
+      <div id="breath-drawer" class="breath-panel hidden">
+        <div style="font-size:13px; font-weight:700; color:var(--sage-primary);">Physiological Sigh Pacer</div>
+        <div class="breath-circle" id="breath-cue">Inhale</div>
+        <div style="font-size:12px; color:var(--text-muted); max-width:360px; margin:0 auto;">
+          Two quick inhales through your nose, followed by one long, slow exhale through your mouth.
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         VIEW 2: EDIT / BUILD MODE
+         ====================================================================== -->
+    <section id="view-edit" class="hidden" aria-label="Edit Decision Tree">
+      <div class="builder-header">
+        <div class="builder-title-row">
+          <div>
+            <h2 style="font-size:18px; font-weight:700;">Build Your Yes/No Framework</h2>
+            <p style="font-size:13px; color:var(--text-muted);">
+              Fill in your questions below. Every change auto-saves on this device.
+            </p>
+          </div>
+          <button type="button" id="add-node-btn" class="btn-primary">+ Add Question</button>
+        </div>
+
+        <div class="builder-actions-row">
+          <button type="button" id="export-html-btn" class="btn-primary">
+            ⬇ Export Standalone HTML (For GitHub Pages / Safari)
+          </button>
+          <button type="button" id="export-json-btn" class="btn-secondary">
+            Export JSON
+          </button>
+          <button type="button" id="import-json-btn" class="btn-secondary">
+            Import JSON
+          </button>
+          <button type="button" id="reset-template-btn" class="btn-danger-ghost" style="margin-left:auto;">
+            Reset Starter Template
+          </button>
+          <input type="file" id="import-file-input" accept=".json,application/json" class="hidden">
+        </div>
+      </div>
+
+      <!-- List of Editable Question Nodes -->
+      <div id="nodes-editor-list"><div class="node-card is-root">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q1 (Q1)</span>
+              <span style="font-size:11px; font-weight:700; color:var(--sage-primary);">★ Starting Question</span>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" disabled="" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Does this person have my best interest at heart?">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="Think about their overall track record—not how this single moment feels.">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" selected="">
+                Go to Next Question
+              </option>
+              <option value="outcome">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  <option value="q2" selected="">Q2: Do I trust their opinion ?</option><option value="q3">Q3: Does the communication fit in with their n</option><option value="q4">Q4: Are they highlighting a behaviour or somet</option><option value="q5">Q5: Is this to help you ?</option><option value="q6">Q6: Will your life be better if you do it ? </option>
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No / Unsure">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Consider if it is fair ">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">If they don’t have your best interests at heart ignore and REALLY think if they do .</textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div><div class="node-card ">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q2 (Q2)</span>
+              <button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Do I trust their opinion ?">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="Edit this question in 'Edit / Build' mode to match your own check-in prompt.">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" selected="">
+                Go to Next Question
+              </option>
+              <option value="outcome">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  <option value="q1">Q1: Does this person have my best interest at </option><option value="q3" selected="">Q3: Does the communication fit in with their n</option><option value="q4">Q4: Are they highlighting a behaviour or somet</option><option value="q5">Q5: Is this to help you ?</option><option value="q6">Q6: Will your life be better if you do it ? </option>
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No/ I don’t know them enough.">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Then consider if it is fair.">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">Is this something that someone who you trusted would also say </textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send...">&lt;Person I trust&gt; x has said this about me, what do you think ?</textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div><div class="node-card ">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q3 (Q3)</span>
+              <button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Does the communication fit in with their normal way of communicating ">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="With written text this can be worse ">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" selected="">
+                Go to Next Question
+              </option>
+              <option value="outcome">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  <option value="q1">Q1: Does this person have my best interest at </option><option value="q2">Q2: Do I trust their opinion ?</option><option value="q4" selected="">Q4: Are they highlighting a behaviour or somet</option><option value="q5">Q5: Is this to help you ?</option><option value="q6">Q6: Will your life be better if you do it ? </option>
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Consider why.">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">Clarify the information needed.
+Think of three mundane reasons why it might be.</textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div><div class="node-card ">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q4 (Q4)</span>
+              <button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Are they highlighting a behaviour or something you have done ?">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="Is it something that you have done or an intrinsic part of you ?">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" selected="">
+                Go to Next Question
+              </option>
+              <option value="outcome">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  <option value="q1">Q1: Does this person have my best interest at </option><option value="q2">Q2: Do I trust their opinion ?</option><option value="q3">Q3: Does the communication fit in with their n</option><option value="q5" selected="">Q5: Is this to help you ?</option><option value="q6">Q6: Will your life be better if you do it ? </option>
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Consider whether they want the best for You ">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">Are they looking for something that is their perspective of what is right not the reality </textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div><div class="node-card ">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q5 (Q5)</span>
+              <button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Is this to help you ?">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="Is it for you  ? ">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" selected="">
+                Go to Next Question
+              </option>
+              <option value="outcome">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  <option value="q1">Q1: Does this person have my best interest at </option><option value="q2">Q2: Do I trust their opinion ?</option><option value="q3">Q3: Does the communication fit in with their n</option><option value="q4">Q4: Are they highlighting a behaviour or somet</option><option value="q6" selected="">Q6: Will your life be better if you do it ? </option>
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Then ignore it">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">Or ask someone else you trust to give their opinion </textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div><div class="node-card ">
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q6 (Q6)</span>
+              <button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" disabled="" title="Move Down">↓</button>
+              <button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input type="text" class="text-input node-question-input" placeholder="e.g., Does this person have my best interest at heart?" value="Will your life be better if you do it ? ">
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input type="text" class="text-input node-helper-input" placeholder="e.g., Think about their overall track record—not just this moment." value="If you follow the suggestion will it help ">
+          </div>
+
+          <div class="branches-grid">
+            
+        <div class="branch-box branch-yes" data-branch="yesBranch">
+          <div class="branch-header">
+            <span>If YES →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="Yes" value="Yes">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Then do it . ">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">They have done it from a place of love .
+You have not been rejected 
+Consider how it can be done.</textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+            
+        <div class="branch-box branch-no" data-branch="noBranch">
+          <div class="branch-header">
+            <span>If NO →</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input type="text" class="text-input branch-btn-label" placeholder="No" value="No">
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question">
+                Go to Next Question
+              </option>
+              <option value="outcome" selected="">
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input type="text" class="text-input branch-outcome-title" placeholder="e.g., Pause &amp; Reality Check" value="Then don’t !">
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea class="textarea-input branch-outcome-advice" placeholder="Write grounding steps or reminders for this outcome...">Although it feels like you have been rejected it is not. They want you to change something or do something you cannot </textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea class="textarea-input branch-outcome-script" style="min-height:56px;" placeholder="Optional message you can copy &amp; send..."></textarea>
+              </div>
+            </div>
+          
+        </div>
+      
+          </div>
+        </div></div>
+    </section>
+
+  </main>
+
+  <!-- Non-intrusive Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite">Created new question (Q6)</div>
+
+  <script>
+    /* ==========================================================================
+       DEFAULT STARTER DATA STRUCTURE (Editable in UI & Baked into Export)
+       ========================================================================== */
+    const DEFAULT_FLOW_DATA = {
+      title: "RSD Trigger Reset",
+      rootId: "q1",
+      nodes: [
+        {
+          id: "q1",
+          question: "Does this person have my best interest at heart?",
+          helper: "Think about their overall track record—not how this single moment feels.",
+          yesBranch: {
+            buttonLabel: "Yes",
+            actionType: "question", // "question" | "outcome"
+            targetQuestionId: "q2",
+            outcomeTitle: "",
+            outcomeAdvice: "",
+            outcomeScript: ""
+          },
+          noBranch: {
+            buttonLabel: "No / Unsure",
+            actionType: "question",
+            targetQuestionId: "q3",
+            outcomeTitle: "",
+            outcomeAdvice: "",
+            outcomeScript: ""
+          }
+        },
+        {
+          id: "q2",
+          question: "Did they explicitly say they are angry or rejecting me—or am I reading between the lines?",
+          helper: "Edit this question in 'Edit / Build' mode to match your own check-in prompt.",
+          yesBranch: {
+            buttonLabel: "Yes — they stated a clear issue",
+            actionType: "outcome",
+            targetQuestionId: "",
+            outcomeTitle: "Pause Before Repairing",
+            outcomeAdvice: "1. Take 10 minutes to let the physical sting fade.\n2. Separate 'I made a mistake' from 'I am a bad person.'\n3. Reply calmly once your heart rate settles.",
+            outcomeScript: "I hear what you're saying and want to sort this out together. Give me ten minutes to let my head clear and then let's talk it through."
+          },
+          noBranch: {
+            buttonLabel: "No — I'm mind-reading",
+            actionType: "outcome",
+            targetQuestionId: "",
+            outcomeTitle: "Classic RSD Ambiguity Alarm",
+            outcomeAdvice: "Your brain hates neutral signals and auto-completed a flat tone or delay as rejection.\n\nList 3 boring explanations (busy, tired, rushing) before sending anything.",
+            outcomeScript: "Hey, quick sanity check—my brain is reading into things right now, though I'm sure you're just busy! Just checking we're all good?"
+          }
+        },
+        {
+          id: "q3",
+          question: "Do I actually value or respect this person's judgment?",
+          helper: "Fill in your own follow-up question for people outside your trusted circle.",
+          yesBranch: {
+            buttonLabel: "Yes",
+            actionType: "outcome",
+            targetQuestionId: "",
+            outcomeTitle: "Set a Calm, Brief Boundary",
+            outcomeAdvice: "Keep your reply short, polite, and factual. Wait 15 minutes before hitting send so adrenaline doesn't write the message.",
+            outcomeScript: "Thanks for letting me know. Let me look into this and follow up shortly."
+          },
+          noBranch: {
+            buttonLabel: "No",
+            actionType: "outcome",
+            targetQuestionId: "",
+            outcomeTitle: "Drop the Rope",
+            outcomeAdvice: "You do not need approval from someone whose judgment you don't respect. Their reaction is about their mood—not your worth. No reply is needed.",
+            outcomeScript: ""
+          }
+        }
+      ]
+    };
+
+    /* ==========================================================================
+       STATE MANAGEMENT & PERSISTENCE
+       ========================================================================== */
+    const STORAGE_KEY = "rsd_yes_no_flow_v1";
+
+    // Allow baked-in data when exported as standalone HTML
+    const BAKED_DATA = window.__BAKED_RSD_FLOW__ || null;
+
+    let flowData = loadInitialData();
+    let currentMode = "run"; // "run" | "edit"
+    let runHistory = []; // Array of { type: "question", nodeId } or { type: "outcome", parentNodeId, branchKey }
+
+    function loadInitialData() {
+      if (BAKED_DATA) {
+        return JSON.parse(JSON.stringify(BAKED_DATA));
+      }
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.nodes) && parsed.nodes.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.warn("Could not read localStorage:", e);
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_FLOW_DATA));
+    }
+
+    function persistData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(flowData));
+        const statusEl = document.getElementById("save-status");
+        if (statusEl) {
+          const now = new Date();
+          const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          statusEl.textContent = `Saved locally · ${timeStr}`;
+        }
+      } catch (e) {
+        console.warn("Could not save to localStorage:", e);
+      }
+    }
+
+    /* ==========================================================================
+       UTILITIES
+       ========================================================================== */
+    function escapeHtml(str) {
+      if (typeof str !== "string") return "";
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        toast.classList.remove("show");
+      }, 2400);
+    }
+
+    function copyToClipboard(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Script copied to clipboard");
+      } catch (err) {
+        showToast("Copy failed — please select text manually");
+      }
+      document.body.removeChild(ta);
+    }
+
+    function generateNextNodeId() {
+      let counter = flowData.nodes.length + 1;
+      while (flowData.nodes.some((n) => n.id === `q${counter}`)) {
+        counter++;
+      }
+      return `q${counter}`;
+    }
+
+    function getNodeById(id) {
+      return flowData.nodes.find((n) => n.id === id) || flowData.nodes[0];
+    }
+
+    /* ==========================================================================
+       MODE SWITCHING
+       ========================================================================== */
+    const tabRun = document.getElementById("tab-run");
+    const tabEdit = document.getElementById("tab-edit");
+    const viewRun = document.getElementById("view-run");
+    const viewEdit = document.getElementById("view-edit");
+    const appTitleInput = document.getElementById("app-title-input");
+
+    appTitleInput.value = flowData.title || "RSD Trigger Reset";
+    appTitleInput.addEventListener("input", (e) => {
+      flowData.title = e.target.value.trim() || "RSD Trigger Reset";
+      document.title = flowData.title;
+      persistData();
+    });
+
+    function switchMode(mode) {
+      currentMode = mode;
+      if (mode === "run") {
+        tabRun.classList.add("active");
+        tabRun.setAttribute("aria-selected", "true");
+        tabEdit.classList.remove("active");
+        tabEdit.setAttribute("aria-selected", "false");
+        viewRun.classList.remove("hidden");
+        viewEdit.classList.add("hidden");
+        restartRunner();
+      } else {
+        tabEdit.classList.add("active");
+        tabEdit.setAttribute("aria-selected", "true");
+        tabRun.classList.remove("active");
+        tabRun.setAttribute("aria-selected", "false");
+        viewEdit.classList.remove("hidden");
+        viewRun.classList.add("hidden");
+        renderBuilder();
+      }
+    }
+
+    tabRun.addEventListener("click", () => switchMode("run"));
+    tabEdit.addEventListener("click", () => switchMode("edit"));
+
+    /* ==========================================================================
+       RUN FLOW MODE LOGIC
+       ========================================================================== */
+    function restartRunner(startNodeId = null) {
+      const root = startNodeId || flowData.rootId || (flowData.nodes[0] && flowData.nodes[0].id);
+      runHistory = root ? [{ type: "question", nodeId: root }] : [];
+      renderRunner();
+    }
+
+    function handleBranchChoice(nodeId, branchKey) {
+      const node = getNodeById(nodeId);
+      if (!node) return;
+      const branch = node[branchKey];
+
+      if (branch.actionType === "question" && branch.targetQuestionId) {
+        const targetExists = flowData.nodes.some((n) => n.id === branch.targetQuestionId);
+        if (targetExists) {
+          runHistory.push({ type: "question", nodeId: branch.targetQuestionId });
+          renderRunner();
+          return;
+        }
+      }
+
+      // Otherwise treat as Outcome screen
+      runHistory.push({ type: "outcome", parentNodeId: node.id, branchKey });
+      renderRunner();
+    }
+
+    function stepBackRunner() {
+      if (runHistory.length > 1) {
+        runHistory.pop();
+        renderRunner();
+      }
+    }
+
+    function renderRunner() {
+      const card = document.getElementById("runner-card");
+      const indicator = document.getElementById("run-step-indicator");
+      const backBtn = document.getElementById("run-back-btn");
+
+      if (runHistory.length === 0 || flowData.nodes.length === 0) {
+        indicator.textContent = "Empty Flow";
+        backBtn.classList.add("hidden");
+        card.innerHTML = `
+          <h2 class="question-heading">No questions yet</h2>
+          <p class="question-helper">Switch to <strong>Edit / Build</strong> mode at the top to add your first Yes/No question.</p>
+        `;
+        return;
+      }
+
+      if (runHistory.length > 1) {
+        backBtn.classList.remove("hidden");
+      } else {
+        backBtn.classList.add("hidden");
+      }
+
+      const currentEntry = runHistory[runHistory.length - 1];
+
+      if (currentEntry.type === "question") {
+        const node = getNodeById(currentEntry.nodeId);
+        const nodeIndex = flowData.nodes.findIndex((n) => n.id === node.id) + 1;
+        indicator.textContent = `Question ${nodeIndex} · Step ${runHistory.length}`;
+
+        const yesText = node.yesBranch.buttonLabel || "Yes";
+        const noText = node.noBranch.buttonLabel || "No";
+
+        card.innerHTML = `
+          <h2 class="question-heading">${escapeHtml(node.question || "Untitled Question")}</h2>
+          ${
+            node.helper
+              ? `<p class="question-helper">${escapeHtml(node.helper)}</p>`
+              : `<div style="height:16px;"></div>`
+          }
+          <div class="yes-no-grid">
+            <button type="button" id="runner-yes-btn" class="choice-btn choice-yes">
+              <div>
+                <span class="choice-tag">YES</span>
+                <span>${escapeHtml(yesText)}</span>
+              </div>
+              <span aria-hidden="true">→</span>
+            </button>
+
+            <button type="button" id="runner-no-btn" class="choice-btn choice-no">
+              <div>
+                <span class="choice-tag">NO</span>
+                <span>${escapeHtml(noText)}</span>
+              </div>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        `;
+
+        document.getElementById("runner-yes-btn").addEventListener("click", () => {
+          handleBranchChoice(node.id, "yesBranch");
+        });
+        document.getElementById("runner-no-btn").addEventListener("click", () => {
+          handleBranchChoice(node.id, "noBranch");
+        });
+      } else {
+        // Render Outcome Card
+        const parentNode = getNodeById(currentEntry.parentNodeId);
+        const branch = parentNode[currentEntry.branchKey];
+        const isYes = currentEntry.branchKey === "yesBranch";
+
+        indicator.textContent = `Outcome · Step ${runHistory.length}`;
+
+        const title = branch.outcomeTitle || (isYes ? "Yes — Next Step" : "No — Pause & Reset");
+        const advice =
+          branch.outcomeAdvice ||
+          "No action notes added yet. Switch to Edit / Build mode to customize this outcome's guidance.";
+        const script = (branch.outcomeScript || "").trim();
+
+        card.innerHTML = `
+          <span class="outcome-badge ${isYes ? "outcome-yes" : ""}">
+            ${isYes ? "Selected: YES" : "Selected: NO"}
+          </span>
+          <h2 class="question-heading" style="margin-top:6px;">${escapeHtml(title)}</h2>
+
+          <div class="outcome-advice-box">${escapeHtml(advice)}</div>
+
+          ${
+            script
+              ? `
+            <div class="script-box">
+              <div class="script-header">
+                <span class="script-label">Ready-to-Use Script</span>
+                <button type="button" id="copy-outcome-script" class="btn-copy">Copy Script</button>
+              </div>
+              <div class="script-quote">"${escapeHtml(script)}"</div>
+            </div>
+          `
+              : ""
+          }
+
+          <div style="margin-top:22px; display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center;">
+            <button type="button" id="outcome-restart-btn" class="btn-primary">↺ Start Over at Q1</button>
+            <button type="button" id="outcome-edit-btn" class="btn-ghost">✎ Edit This Outcome</button>
+          </div>
+        `;
+
+        const copyBtn = document.getElementById("copy-outcome-script");
+        if (copyBtn) {
+          copyBtn.addEventListener("click", () => copyToClipboard(script));
+        }
+        document.getElementById("outcome-restart-btn").addEventListener("click", () => restartRunner());
+        document.getElementById("outcome-edit-btn").addEventListener("click", () => switchMode("edit"));
+      }
+    }
+
+    document.getElementById("run-back-btn").addEventListener("click", stepBackRunner);
+    document.getElementById("run-restart-btn").addEventListener("click", () => restartRunner());
+
+    /* ==========================================================================
+       GROUNDING TOOLS (15-Min Freeze Timer & 30s Breathing Pacer)
+       ========================================================================== */
+    let freezeSeconds = 15 * 60;
+    let freezeInterval = null;
+    let freezeRunning = false;
+
+    const freezeDisplay = document.getElementById("freeze-timer-display");
+    const freezeHint = document.getElementById("freeze-timer-hint");
+    const freezeToggleBtn = document.getElementById("freeze-toggle-btn");
+    const freezeResetBtn = document.getElementById("freeze-reset-btn");
+
+    function updateFreezeUI() {
+      const m = Math.floor(freezeSeconds / 60);
+      const s = freezeSeconds % 60;
+      freezeDisplay.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+
+      if (freezeRunning) {
+        freezeToggleBtn.textContent = "Pause";
+        freezeHint.textContent = "Hold off replying until timer ends";
+        freezeResetBtn.classList.remove("hidden");
+      } else {
+        freezeToggleBtn.textContent = freezeSeconds < 15 * 60 ? "Resume" : "Start Pause";
+        freezeHint.textContent = freezeSeconds === 0 ? "Pause complete!" : "Pause before sending texts";
+      }
+    }
+
+    freezeToggleBtn.addEventListener("click", () => {
+      if (freezeRunning) {
+        clearInterval(freezeInterval);
+        freezeRunning = false;
+        updateFreezeUI();
+      } else {
+        if (freezeSeconds <= 0) freezeSeconds = 15 * 60;
+        freezeRunning = true;
+        updateFreezeUI();
+        freezeInterval = setInterval(() => {
+          freezeSeconds--;
+          if (freezeSeconds <= 0) {
+            freezeSeconds = 0;
+            clearInterval(freezeInterval);
+            freezeRunning = false;
+            showToast("15-minute pause complete");
+          }
+          updateFreezeUI();
+        }, 1000);
+      }
+    });
+
+    freezeResetBtn.addEventListener("click", () => {
+      clearInterval(freezeInterval);
+      freezeRunning = false;
+      freezeSeconds = 15 * 60;
+      freezeResetBtn.classList.add("hidden");
+      updateFreezeUI();
+    });
+
+    // Breathing Drawer Toggle
+    const toggleBreathBtn = document.getElementById("toggle-breath-btn");
+    const breathDrawer = document.getElementById("breath-drawer");
+    const breathCue = document.getElementById("breath-cue");
+    let breathCueTimer = null;
+
+    toggleBreathBtn.addEventListener("click", () => {
+      const isHidden = breathDrawer.classList.toggle("hidden");
+      if (!isHidden) {
+        toggleBreathBtn.textContent = "Hide Pacer";
+        let tick = 0;
+        breathCue.textContent = "Inhale";
+        breathCueTimer = setInterval(() => {
+          tick = (tick + 1) % 9;
+          if (tick < 3) breathCue.textContent = "Inhale";
+          else if (tick === 3) breathCue.textContent = "+ Top up";
+          else breathCue.textContent = "Exhale...";
+        }, 1000);
+      } else {
+        toggleBreathBtn.textContent = "Breathe (30s)";
+        clearInterval(breathCueTimer);
+      }
+    });
+
+    /* ==========================================================================
+       EDIT / BUILD MODE LOGIC (Visual Tree Editor)
+       ========================================================================== */
+    function renderBuilder() {
+      const listContainer = document.getElementById("nodes-editor-list");
+      listContainer.innerHTML = "";
+
+      flowData.nodes.forEach((node, index) => {
+        const isRoot = node.id === flowData.rootId;
+        const cardEl = document.createElement("div");
+        cardEl.className = `node-card ${isRoot ? "is-root" : ""}`;
+
+        cardEl.innerHTML = `
+          <div class="node-card-top">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="node-id-badge">Q${index + 1} (${escapeHtml(node.id.toUpperCase())})</span>
+              ${
+                isRoot
+                  ? `<span style="font-size:11px; font-weight:700; color:var(--sage-primary);">★ Starting Question</span>`
+                  : `<button type="button" class="btn-ghost set-root-btn" style="padding:4px 8px; font-size:11px;">Set as Start</button>`
+              }
+            </div>
+
+            <div class="node-controls">
+              <button type="button" class="btn-ghost preview-node-btn" style="padding:5px 9px; font-size:12px;" title="Preview from this question">
+                ▶ Test
+              </button>
+              <button type="button" class="btn-ghost move-up-btn" style="padding:5px 8px; font-size:12px;" ${index === 0 ? "disabled style='opacity:0.4;padding:5px 8px;font-size:12px;'" : ""} title="Move Up">↑</button>
+              <button type="button" class="btn-ghost move-down-btn" style="padding:5px 8px; font-size:12px;" ${index === flowData.nodes.length - 1 ? "disabled style='opacity:0.4;padding:5px 8px;font-size:12px;'" : ""} title="Move Down">↓</button>
+              ${
+                flowData.nodes.length > 1
+                  ? `<button type="button" class="btn-danger-ghost delete-node-btn" title="Delete Question">Delete</button>`
+                  : ""
+              }
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Question Prompt</label>
+            <input
+              type="text"
+              class="text-input node-question-input"
+              placeholder="e.g., Does this person have my best interest at heart?"
+              value="${escapeHtml(node.question)}"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Helper Subtitle (Optional context)</label>
+            <input
+              type="text"
+              class="text-input node-helper-input"
+              placeholder="e.g., Think about their overall track record—not just this moment."
+              value="${escapeHtml(node.helper)}"
+            />
+          </div>
+
+          <div class="branches-grid">
+            ${renderBranchEditorHTML(node, "yesBranch", "If YES →")}
+            ${renderBranchEditorHTML(node, "noBranch", "If NO →")}
+          </div>
+        `;
+
+        // Bind top controls
+        const setRootBtn = cardEl.querySelector(".set-root-btn");
+        if (setRootBtn) {
+          setRootBtn.addEventListener("click", () => {
+            flowData.rootId = node.id;
+            persistData();
+            renderBuilder();
+            showToast(`Q${index + 1} set as starting question`);
+          });
+        }
+
+        cardEl.querySelector(".preview-node-btn").addEventListener("click", () => {
+          currentMode = "run";
+          tabRun.classList.add("active");
+          tabEdit.classList.remove("active");
+          viewRun.classList.remove("hidden");
+          viewEdit.classList.add("hidden");
+          restartRunner(node.id);
+        });
+
+        cardEl.querySelector(".move-up-btn").addEventListener("click", () => {
+          if (index > 0) {
+            const temp = flowData.nodes[index - 1];
+            flowData.nodes[index - 1] = flowData.nodes[index];
+            flowData.nodes[index] = temp;
+            persistData();
+            renderBuilder();
+          }
+        });
+
+        cardEl.querySelector(".move-down-btn").addEventListener("click", () => {
+          if (index < flowData.nodes.length - 1) {
+            const temp = flowData.nodes[index + 1];
+            flowData.nodes[index + 1] = flowData.nodes[index];
+            flowData.nodes[index] = temp;
+            persistData();
+            renderBuilder();
+          }
+        });
+
+        const delBtn = cardEl.querySelector(".delete-node-btn");
+        if (delBtn) {
+          delBtn.addEventListener("click", () => {
+            flowData.nodes.splice(index, 1);
+            if (flowData.rootId === node.id) {
+              flowData.rootId = flowData.nodes[0].id;
+            }
+            persistData();
+            renderBuilder();
+            showToast("Question removed");
+          });
+        }
+
+        // Bind question & helper inputs
+        cardEl.querySelector(".node-question-input").addEventListener("input", (e) => {
+          node.question = e.target.value;
+          persistData();
+        });
+
+        cardEl.querySelector(".node-helper-input").addEventListener("input", (e) => {
+          node.helper = e.target.value;
+          persistData();
+        });
+
+        // Bind YES and NO branch editors
+        bindBranchEvents(cardEl, node, "yesBranch");
+        bindBranchEvents(cardEl, node, "noBranch");
+
+        listContainer.appendChild(cardEl);
+      });
+    }
+
+    function renderBranchEditorHTML(node, branchKey, headingText) {
+      const branch = node[branchKey];
+      const isYes = branchKey === "yesBranch";
+      const otherNodes = flowData.nodes.filter((n) => n.id !== node.id);
+
+      const questionOptions = otherNodes
+        .map((n) => {
+          const idx = flowData.nodes.findIndex((item) => item.id === n.id) + 1;
+          const shortQ = (n.question || "Untitled").slice(0, 42);
+          const selected = branch.targetQuestionId === n.id ? "selected" : "";
+          return `<option value="${escapeHtml(n.id)}" ${selected}>Q${idx}: ${escapeHtml(shortQ)}</option>`;
+        })
+        .join("");
+
+      return `
+        <div class="branch-box ${isYes ? "branch-yes" : "branch-no"}" data-branch="${branchKey}">
+          <div class="branch-header">
+            <span>${headingText}</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">Button Text</label>
+            <input
+              type="text"
+              class="text-input branch-btn-label"
+              placeholder="${isYes ? "Yes" : "No"}"
+              value="${escapeHtml(branch.buttonLabel)}"
+            />
+          </div>
+
+          <div class="field-group" style="margin-bottom:0;">
+            <label class="field-label">Action When Clicked</label>
+            <select class="select-input branch-action-select">
+              <option value="question" ${branch.actionType === "question" ? "selected" : ""}>
+                Go to Next Question
+              </option>
+              <option value="outcome" ${branch.actionType === "outcome" ? "selected" : ""}>
+                Show Outcome / Action Card
+              </option>
+            </select>
+          </div>
+
+          ${
+            branch.actionType === "question"
+              ? `
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Target Question</label>
+                <select class="select-input branch-target-select">
+                  <option value="">-- Select a Question --</option>
+                  ${questionOptions}
+                  <option value="__NEW__">+ Create New Question Here...</option>
+                </select>
+              </div>
+            </div>
+          `
+              : `
+            <div class="outcome-editor-fields">
+              <div>
+                <label class="field-label">Outcome Title</label>
+                <input
+                  type="text"
+                  class="text-input branch-outcome-title"
+                  placeholder="e.g., Pause & Reality Check"
+                  value="${escapeHtml(branch.outcomeTitle)}"
+                />
+              </div>
+              <div>
+                <label class="field-label">Action Advice / Steps</label>
+                <textarea
+                  class="textarea-input branch-outcome-advice"
+                  placeholder="Write grounding steps or reminders for this outcome..."
+                >${escapeHtml(branch.outcomeAdvice)}</textarea>
+              </div>
+              <div>
+                <label class="field-label">Copyable Script (Optional)</label>
+                <textarea
+                  class="textarea-input branch-outcome-script"
+                  style="min-height:56px;"
+                  placeholder="Optional message you can copy & send..."
+                >${escapeHtml(branch.outcomeScript)}</textarea>
+              </div>
+            </div>
+          `
+          }
+        </div>
+      `;
+    }
+
+    function bindBranchEvents(cardEl, node, branchKey) {
+      const box = cardEl.querySelector(`[data-branch="${branchKey}"]`);
+      const branch = node[branchKey];
+
+      box.querySelector(".branch-btn-label").addEventListener("input", (e) => {
+        branch.buttonLabel = e.target.value;
+        persistData();
+      });
+
+      box.querySelector(".branch-action-select").addEventListener("change", (e) => {
+        branch.actionType = e.target.value;
+        persistData();
+        renderBuilder();
+      });
+
+      const targetSelect = box.querySelector(".branch-target-select");
+      if (targetSelect) {
+        targetSelect.addEventListener("change", (e) => {
+          if (e.target.value === "__NEW__") {
+            const newId = generateNextNodeId();
+            flowData.nodes.push({
+              id: newId,
+              question: "",
+              helper: "",
+              yesBranch: {
+                buttonLabel: "Yes",
+                actionType: "outcome",
+                targetQuestionId: "",
+                outcomeTitle: "",
+                outcomeAdvice: "",
+                outcomeScript: ""
+              },
+              noBranch: {
+                buttonLabel: "No",
+                actionType: "outcome",
+                targetQuestionId: "",
+                outcomeTitle: "",
+                outcomeAdvice: "",
+                outcomeScript: ""
+              }
+            });
+            branch.targetQuestionId = newId;
+            persistData();
+            renderBuilder();
+            showToast(`Created new question (${newId.toUpperCase()})`);
+          } else {
+            branch.targetQuestionId = e.target.value;
+            persistData();
+          }
+        });
+      }
+
+      const titleInput = box.querySelector(".branch-outcome-title");
+      if (titleInput) {
+        titleInput.addEventListener("input", (e) => {
+          branch.outcomeTitle = e.target.value;
+          persistData();
+        });
+      }
+
+      const adviceInput = box.querySelector(".branch-outcome-advice");
+      if (adviceInput) {
+        adviceInput.addEventListener("input", (e) => {
+          branch.outcomeAdvice = e.target.value;
+          persistData();
+        });
+      }
+
+      const scriptInput = box.querySelector(".branch-outcome-script");
+      if (scriptInput) {
+        scriptInput.addEventListener("input", (e) => {
+          branch.outcomeScript = e.target.value;
+          persistData();
+        });
+      }
+    }
+
+    // Add Question Button
+    document.getElementById("add-node-btn").addEventListener("click", () => {
+      const newId = generateNextNodeId();
+      flowData.nodes.push({
+        id: newId,
+        question: "",
+        helper: "",
+        yesBranch: {
+          buttonLabel: "Yes",
+          actionType: "outcome",
+          targetQuestionId: "",
+          outcomeTitle: "",
+          outcomeAdvice: "",
+          outcomeScript: ""
+        },
+        noBranch: {
+          buttonLabel: "No",
+          actionType: "outcome",
+          targetQuestionId: "",
+          outcomeTitle: "",
+          outcomeAdvice: "",
+          outcomeScript: ""
+        }
+      });
+      persistData();
+      renderBuilder();
+      showToast(`Added Question Q${flowData.nodes.length}`);
+    });
+
+    // Reset Starter Template Button (Double-click / two-step confirmation without confirm())
+    let resetConfirmPending = false;
+    const resetTemplateBtn = document.getElementById("reset-template-btn");
+    resetTemplateBtn.addEventListener("click", () => {
+      if (!resetConfirmPending) {
+        resetConfirmPending = true;
+        resetTemplateBtn.textContent = "Click again to confirm reset";
+        setTimeout(() => {
+          resetConfirmPending = false;
+          resetTemplateBtn.textContent = "Reset Starter Template";
+        }, 3500);
+      } else {
+        resetConfirmPending = false;
+        resetTemplateBtn.textContent = "Reset Starter Template";
+        flowData = JSON.parse(JSON.stringify(DEFAULT_FLOW_DATA));
+        appTitleInput.value = flowData.title;
+        persistData();
+        renderBuilder();
+        showToast("Starter template restored");
+      }
+    });
+
+    /* ==========================================================================
+       EXPORT & PUBLISHING TOOLS (Standalone HTML + JSON Backup)
+       ========================================================================== */
+    function downloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // Export Standalone HTML with user's custom flow baked directly into the file
+    document.getElementById("export-html-btn").addEventListener("click", () => {
+      // Clone current document HTML and inject serialized flowData before main script
+      const docClone = document.documentElement.cloneNode(true);
+
+      // Reset UI visibility in exported clone so it opens cleanly in Run Flow mode
+      const cloneRunView = docClone.querySelector("#view-run");
+      const cloneEditView = docClone.querySelector("#view-edit");
+      const cloneTabRun = docClone.querySelector("#tab-run");
+      const cloneTabEdit = docClone.querySelector("#tab-edit");
+
+      if (cloneRunView) cloneRunView.classList.remove("hidden");
+      if (cloneEditView) cloneEditView.classList.add("hidden");
+      if (cloneTabRun) cloneTabRun.classList.add("active");
+      if (cloneTabEdit) cloneTabEdit.classList.remove("active");
+
+      // Remove any existing baked script tag if re-exporting
+      const existingBaked = docClone.querySelector("#baked-flow-script");
+      if (existingBaked) existingBaked.remove();
+
+      // Inject fresh baked flow data script into <head>
+      const bakedScript = document.createElement("script");
+      bakedScript.id = "baked-flow-script";
+      const safeJson = JSON.stringify(flowData).replace(/<\/script>/gi, "<\\/script>");
+      bakedScript.textContent = `window.__BAKED_RSD_FLOW__ = ${safeJson};`;
+      docClone.querySelector("head").appendChild(bakedScript);
+
+      const finalHtml = "<!DOCTYPE html>\n" + docClone.outerHTML;
+      downloadFile("index.html", finalHtml, "text/html;charset=utf-8");
+      showToast("Exported standalone index.html — ready to publish!");
+    });
+
+    // Export JSON Backup
+    document.getElementById("export-json-btn").addEventListener("click", () => {
+      const jsonStr = JSON.stringify(flowData, null, 2);
+      downloadFile("rsd-yes-no-flow.json", jsonStr, "application/json");
+      showToast("JSON backup downloaded");
+    });
+
+    // Import JSON Backup
+    const importBtn = document.getElementById("import-json-btn");
+    const importInput = document.getElementById("import-file-input");
+
+    importBtn.addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        try {
+          const imported = JSON.parse(event.target.result);
+          if (imported && Array.isArray(imported.nodes) && imported.nodes.length > 0) {
+            flowData = imported;
+            appTitleInput.value = flowData.title || "RSD Trigger Reset";
+            persistData();
+            renderBuilder();
+            showToast("Flow imported successfully");
+          } else {
+            showToast("Invalid flow JSON file");
+          }
+        } catch (err) {
+          showToast("Could not parse JSON file");
+        }
+        importInput.value = "";
+      };
+      reader.readAsText(file);
+    });
+
+    /* ==========================================================================
+       INITIALIZE APP ON LOAD
+       ========================================================================== */
+    window.addEventListener("DOMContentLoaded", () => {
+      restartRunner();
+      updateFreezeUI();
+    });
+  </script>
+
+</body></html>
